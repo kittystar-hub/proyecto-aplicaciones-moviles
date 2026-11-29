@@ -1,4 +1,15 @@
+import java.util.Properties
+import org.gradle.testing.jacoco.tasks.JacocoReport
+import org.gradle.api.tasks.testing.Test
+val localProperties = Properties().apply {
+    val archivo = rootProject.file("local.properties")
+    if (archivo.exists()) {
+        archivo.inputStream().use { load(it) }
+    }
+}
+
 plugins {
+    jacoco
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
@@ -66,8 +77,40 @@ android {
     buildFeatures {
         buildConfig = true
     }
+
+    testOptions {
+        unitTests.all {
+            it.jvmArgs("-noverify")
+        }
+    }
+
+
 }
 
+
+tasks.withType<Test>().configureEach {
+    if (name == "testDebugUnitTest") {
+        binaryResultsDirectory.set(layout.buildDirectory.dir("test-results/testDebugUnitTest-binary"))
+    }
+}
+
+tasks.register<JacocoReport>("viewModelCoverage") {
+    dependsOn("testDebugUnitTest")
+    executionData.setFrom(fileTree(layout.buildDirectory.dir("outputs/unit_test_code_coverage/debugUnitTest")) {
+        include("*.exec")
+    })
+    classDirectories.setFrom(fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) {
+        include("com/example/fundaciontextil/viewmodel/*ViewModel*.class")
+    })
+    sourceDirectories.setFrom(files("src/main/java"))
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(false)
+        xml.outputLocation.set(layout.buildDirectory.file("reports/jacoco/viewModelCoverage/viewModelCoverage.xml"))
+        html.outputLocation.set(layout.buildDirectory.dir("reports/jacoco/viewModelCoverage/html"))
+    }
+}
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -108,4 +151,9 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
     testImplementation("io.mockk:mockk:1.13.13")
     testImplementation("app.cash.turbine:turbine:1.1.0")
+
+    // Robolectric para simular Android en los tests
+    testImplementation("org.robolectric:robolectric:4.11.1")
+    testImplementation("androidx.test:core:1.5.0")
+    testImplementation("androidx.arch.core:core-runtime:2.2.0")
 }

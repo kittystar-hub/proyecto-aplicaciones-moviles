@@ -1,153 +1,43 @@
 package com.example.fundaciontextil.viewmodel
 
-import android.app.Application
-import android.content.ContentResolver
-import android.net.Uri
-import com.example.fundaciontextil.model.AppDatabase
-import com.example.fundaciontextil.model.FotoProducto
-import com.example.fundaciontextil.model.FotoProductoDao
+import com.example.fundaciontextil.data.model.*
+import com.example.fundaciontextil.data.repository.*
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkAll
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Before
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayInputStream
-import java.io.File
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class GaleriaViewModelTest {
+class GaleriaViewModelTest : SupabaseViewModelTest() {
+    @Test fun carga_agrega_elimina_y_valida_fotos() = runTest {
+        val emprendimiento = EmprendimientoRemote("emp-1", "empr-1", "Taller")
+        val emprendedora = EmprendedoraRemote("empr-1", "12345678-5", "María", "González", email = "maria@example.com")
+        val foto = FotoProductoRemote("foto-1", "emp-1", "emprendimientos/emp-1/productos/a.jpg")
+        coEvery { anyConstructed<FotoProductoRepositoryRemote>().obtenerFotosPorEmprendimiento("emp-1") } returns listOf(foto)
+        coEvery { anyConstructed<FotoProductoRepositoryRemote>().obtenerFotoPorId("foto-1") } returns foto
+        coEvery { anyConstructed<FotoProductoRepositoryRemote>().registrarFoto(any()) } returns foto
+        coEvery { anyConstructed<FotoProductoRepositoryRemote>().eliminarFoto(any()) } returns Unit
+        coEvery { anyConstructed<EmprendedoraRepositoryRemote>().obtenerEmprendedoraActual() } returns emprendedora
+        coEvery { anyConstructed<EmprendimientoRepositoryRemote>().obtenerPorEmprendedoraId("empr-1") } returns emprendimiento
+        coEvery { anyConstructed<StorageRepositoryRemote>().obtenerUrlFirmada(any()) } returns "https://signed/foto"
+        coEvery { anyConstructed<StorageRepositoryRemote>().subirImagen(any(), any()) } answers { firstArg() }
+        coEvery { anyConstructed<StorageRepositoryRemote>().eliminarImagen(any()) } returns Unit
 
-    @get:Rule
-    val tempFolder = TemporaryFolder()
-
-    private val dispatcher = StandardTestDispatcher()
-    private lateinit var application: Application
-    private lateinit var database: AppDatabase
-    private lateinit var dao: FotoProductoDao
-    private lateinit var resolver: ContentResolver
-
-    @Before
-    fun setUp() {
-        Dispatchers.setMain(dispatcher)
-        application = mockk(relaxed = true)
-        database = mockk(relaxed = true)
-        dao = mockk(relaxed = true)
-        resolver = mockk(relaxed = true)
-
-        every { application.filesDir } returns tempFolder.root
-        every { application.contentResolver } returns resolver
-
-        every { database.fotoProductoDao() } returns dao
-        mockkObject(AppDatabase.Companion)
-        every { AppDatabase.get(any()) } returns database
-    }
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-        unmockkAll()
-    }
-
-    @Test
-    fun `cargarFotos actualiza la lista y limpia errores`() = runTest {
-        val fotos = listOf(
-            FotoProducto(id = 1L, idEmprendimiento = 10L, fotoUri = "/tmp/a.jpg")
-        )
-        coEvery { dao.listarPorEmprendimiento(10L) } returns fotos
-
-        val vm = GaleriaViewModel(application)
-        vm.cargarFotos(10L)
-        advanceUntilIdle()
-
-        assertEquals(fotos, vm.fotos.value)
-        assertNull(vm.error.value)
-    }
-
-    @Test
-    fun `cargarFotos con excepcion setea mensaje de error`() = runTest {
-        coEvery { dao.listarPorEmprendimiento(any()) } throws RuntimeException()
-
-        val vm = GaleriaViewModel(application)
-        vm.cargarFotos(1L)
-        advanceUntilIdle()
-
-        assertNotNull(vm.error.value)
-    }
-
-    @Test
-    fun `agregarFoto exitoso copia archivo y llama al dao`() = runTest {
-        val uri = mockk<Uri>(relaxed = true)
-        every { resolver.openInputStream(uri) } returns
-                ByteArrayInputStream("contenido".toByteArray())
-        coEvery { dao.insertar(any()) } returns 1L
-        coEvery { dao.listarPorEmprendimiento(any()) } returns emptyList()
-
-        val vm = GaleriaViewModel(application)
-        vm.agregarFoto(5L, uri)
-        advanceUntilIdle()
-
-        assertNull(vm.error.value)
-        coVerify { dao.insertar(any()) }
-        val carpeta = File(tempFolder.root, "fotos_productos")
-        assertTrue(carpeta.exists())
-        assertTrue(carpeta.listFiles()!!.isNotEmpty())
-    }
-
-    @Test
-    fun `agregarFoto con input null setea error`() = runTest {
-        val uri = mockk<Uri>(relaxed = true)
-        every { resolver.openInputStream(uri) } returns null
-
-        val vm = GaleriaViewModel(application)
-        vm.agregarFoto(1L, uri)
-        advanceUntilIdle()
-
-        assertNotNull(vm.error.value)
-    }
-
-    @Test
-    fun `eliminarFoto borra archivo del disco y llama al dao`() = runTest {
-        val archivo = File(tempFolder.root, "foto_test.jpg").apply { writeText("x") }
-        val foto = FotoProducto(id = 1L, idEmprendimiento = 2L, fotoUri = archivo.absolutePath)
-        coEvery { dao.listarPorEmprendimiento(any()) } returns emptyList()
-
-        val vm = GaleriaViewModel(application)
-        vm.eliminarFoto(foto)
-        advanceUntilIdle()
-
-        assertFalse(archivo.exists())
-        assertNull(vm.error.value)
-        coVerify { dao.eliminar(foto) }
-    }
-
-    @Test
-    fun `eliminarFoto con excepcion setea mensaje`() = runTest {
-        coEvery { dao.eliminar(any()) } throws RuntimeException()
-
-        val vm = GaleriaViewModel(application)
-        vm.eliminarFoto(
-            FotoProducto(id = 1L, idEmprendimiento = 1L, fotoUri = "/tmp/no_existe.jpg")
-        )
-        advanceUntilIdle()
-
-        assertNotNull(vm.error.value)
+        val vm = GaleriaViewModel()
+        assertFalse(vm.cargando.value); assertFalse(vm.procesando.value)
+        vm.cargarFotos("emp-1"); advanceUntilIdle()
+        assertEquals(listOf(foto), vm.fotos.value)
+        assertEquals("https://signed/foto", vm.urlsFotos.value["foto-1"])
+        vm.agregarFoto("emp-1", byteArrayOf(), "jpg")
+        assertEquals("La imagen está vacía.", vm.error.value)
+        vm.agregarFoto("emp-1", byteArrayOf(1), "gif")
+        assertEquals("Formato de imagen no permitido.", vm.error.value)
+        vm.agregarFoto("emp-1", byteArrayOf(1), "JPG"); advanceUntilIdle()
+        coVerify { anyConstructed<FotoProductoRepositoryRemote>().registrarFoto(match { it.emprendimientoId == "emp-1" && it.fotoUrl.endsWith(".jpg") }) }
+        vm.eliminarFoto(foto); advanceUntilIdle()
+        coVerify { anyConstructed<FotoProductoRepositoryRemote>().eliminarFoto("foto-1") }
+        assertFalse(vm.procesando.value)
+        vm.limpiarError(); assertNull(vm.error.value)
     }
 }

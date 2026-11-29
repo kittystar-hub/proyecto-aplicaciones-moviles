@@ -34,6 +34,7 @@ class MensajeriaViewModelTest {
     @Test
     fun `init carga mensaje de bienvenida de la emprendedora`() {
         val vm = MensajeriaViewModel()
+        assertEquals(4, vm.sugerenciasRapidas.size)
         val mensajes = vm.mensajes.value
         assertEquals(1, mensajes.size)
         assertFalse(mensajes[0].esUsuario)
